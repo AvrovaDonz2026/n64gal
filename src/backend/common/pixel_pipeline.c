@@ -373,6 +373,12 @@ int vn_pp_draw_resource_texture(vn_u32* framebuffer,
     vn_u32 x1;
     vn_u32 y1;
     vn_u32 yy;
+    vn_u32 local_x_start;
+    vn_u32 source_x_numerator;
+    vn_u32 source_x_start;
+    vn_u32 source_x_error_start;
+    vn_u32 source_x_step;
+    vn_u32 source_x_step_error;
     int rc;
 
     if (framebuffer == (vn_u32*)0 || op == (const VNRenderOp*)0) {
@@ -396,6 +402,13 @@ int vn_pp_draw_resource_texture(vn_u32* framebuffer,
     if (rc != VN_OK) {
         return rc;
     }
+    /* Quotient plus remainder preserves floor(local_x * view.width / op->w). */
+    local_x_start = (vn_u32)((int)x0 - (int)op->x);
+    source_x_numerator = local_x_start * (vn_u32)view.width;
+    source_x_start = source_x_numerator / (vn_u32)op->w;
+    source_x_error_start = source_x_numerator % (vn_u32)op->w;
+    source_x_step = (vn_u32)view.width / (vn_u32)op->w;
+    source_x_step_error = (vn_u32)view.width % (vn_u32)op->w;
 
     for (yy = y0; yy < y1; ++yy) {
         vn_u32 local_y;
@@ -403,6 +416,8 @@ int vn_pp_draw_resource_texture(vn_u32* framebuffer,
         vn_u32 source_row;
         vn_u32 framebuffer_row;
         vn_u32 xx;
+        vn_u32 source_x;
+        vn_u32 source_x_error;
 
         local_y = (vn_u32)((int)yy - (int)op->y);
         source_y = (local_y * (vn_u32)view.height) / (vn_u32)op->h;
@@ -411,24 +426,28 @@ int vn_pp_draw_resource_texture(vn_u32* framebuffer,
         }
         source_row = source_y * (vn_u32)view.width;
         framebuffer_row = yy * framebuffer_width;
+        source_x = source_x_start;
+        source_x_error = source_x_error_start;
 
         for (xx = x0; xx < x1; ++xx) {
-            vn_u32 local_x;
-            vn_u32 source_x;
             vn_u32 texel;
             vn_u32 color;
             vn_u8 source_alpha;
             vn_u8 effective_alpha;
             vn_u32 framebuffer_index;
 
-            local_x = (vn_u32)((int)xx - (int)op->x);
-            source_x = (local_x * (vn_u32)view.width) / (vn_u32)op->w;
             if (source_x >= (vn_u32)view.width) {
                 source_x = (vn_u32)view.width - 1u;
             }
             texel = vn_pp_sample_resource_texel(&view, source_row + source_x);
             source_alpha = (vn_u8)((texel >> 24) & 0xFFu);
             effective_alpha = vn_pp_mul_alpha(source_alpha, op->alpha);
+            source_x += source_x_step;
+            source_x_error += source_x_step_error;
+            if (source_x_error >= (vn_u32)op->w) {
+                source_x_error -= (vn_u32)op->w;
+                source_x += 1u;
+            }
             if (effective_alpha == 0u) {
                 continue;
             }
