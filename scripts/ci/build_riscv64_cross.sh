@@ -43,10 +43,14 @@ CFLAGS=(
   -Werror
   -pedantic-errors
   -Iinclude
+  -mabi=lp64d
 )
+BASE_RISCV_FLAGS=(
+  -march=rv64gc
+)
+
 RVV_FLAGS=(
   -march=rv64gcv
-  -mabi=lp64d
 )
 TESTS=(
   test_backend_registry
@@ -72,7 +76,7 @@ TESTS=(
 )
 
 echo "[riscv64-cross] build dir: $BUILD_DIR"
-riscv64-linux-gnu-gcc "${CFLAGS[@]}" src/main.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/vn_player_riscv64"
+riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${BASE_RISCV_FLAGS[@]}" src/main.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/vn_player_riscv64"
 riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${RVV_FLAGS[@]}" src/main.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/vn_player_rvv"
 riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${RVV_FLAGS[@]}" -c src/backend/rvv/rvv_backend.c -o "$BUILD_DIR/rvv_backend.o"
 riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${RVV_FLAGS[@]}" tests/unit/test_backend_consistency.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/test_backend_consistency_rvv"
@@ -82,16 +86,16 @@ riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${RVV_FLAGS[@]}" tests/unit/test_resource_
 for test_name in "${TESTS[@]}"; do
   echo "[riscv64-cross] compiling $test_name"
   if [[ "$test_name" == "test_vnsave_migrate" ]]; then
-    riscv64-linux-gnu-gcc "${CFLAGS[@]}" -DVN_SAVE_MIGRATE_NO_MAIN "tests/unit/${test_name}.c" tools/migrate/vnsave_migrate.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/${test_name}_riscv64"
+    riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${BASE_RISCV_FLAGS[@]}" -DVN_SAVE_MIGRATE_NO_MAIN "tests/unit/${test_name}.c" tools/migrate/vnsave_migrate.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/${test_name}_riscv64"
   elif [[ "$test_name" == "test_vnsave_probe_tool" ]]; then
-    riscv64-linux-gnu-gcc "${CFLAGS[@]}" -DVN_SAVE_PROBE_NO_MAIN "tests/unit/${test_name}.c" tools/probe/vnsave_probe.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/${test_name}_riscv64"
+    riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${BASE_RISCV_FLAGS[@]}" -DVN_SAVE_PROBE_NO_MAIN "tests/unit/${test_name}.c" tools/probe/vnsave_probe.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/${test_name}_riscv64"
   else
-    riscv64-linux-gnu-gcc "${CFLAGS[@]}" "tests/unit/${test_name}.c" "${COMMON_SRC[@]}" -o "$BUILD_DIR/${test_name}_riscv64"
+    riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${BASE_RISCV_FLAGS[@]}" "tests/unit/${test_name}.c" "${COMMON_SRC[@]}" -o "$BUILD_DIR/${test_name}_riscv64"
   fi
 done
 
-riscv64-linux-gnu-gcc "${CFLAGS[@]}" tools/migrate/vnsave_migrate.c src/core/error.c src/core/save.c src/core/platform.c -o "$BUILD_DIR/vnsave_migrate_riscv64"
-riscv64-linux-gnu-gcc "${CFLAGS[@]}" tools/probe/vnsave_probe.c src/core/error.c src/core/save.c src/core/platform.c -o "$BUILD_DIR/vnsave_probe_riscv64"
-riscv64-linux-gnu-gcc "${CFLAGS[@]}" examples/host-embed/session_loop.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/example_host_embed_riscv64"
-riscv64-linux-gnu-gcc "${CFLAGS[@]}" examples/host-embed/linux_tty_loop.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/example_host_embed_linux_tty_riscv64"
-riscv64-linux-gnu-gcc "${CFLAGS[@]}" examples/host-embed/windows_console_loop.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/example_host_embed_windows_console_riscv64"
+riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${BASE_RISCV_FLAGS[@]}" tools/migrate/vnsave_migrate.c src/core/error.c src/core/save.c src/core/platform.c -o "$BUILD_DIR/vnsave_migrate_riscv64"
+riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${BASE_RISCV_FLAGS[@]}" tools/probe/vnsave_probe.c src/core/error.c src/core/save.c src/core/platform.c -o "$BUILD_DIR/vnsave_probe_riscv64"
+riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${BASE_RISCV_FLAGS[@]}" examples/host-embed/session_loop.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/example_host_embed_riscv64"
+riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${BASE_RISCV_FLAGS[@]}" examples/host-embed/linux_tty_loop.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/example_host_embed_linux_tty_riscv64"
+riscv64-linux-gnu-gcc "${CFLAGS[@]}" "${BASE_RISCV_FLAGS[@]}" examples/host-embed/windows_console_loop.c "${COMMON_SRC[@]}" -o "$BUILD_DIR/example_host_embed_windows_console_riscv64"
