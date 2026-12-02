@@ -56,6 +56,12 @@ add_library(vn_preview
 target_link_libraries(vn_preview PUBLIC vn_core)
 target_include_directories(vn_preview PUBLIC include)
 
+if(ANDROID)
+    # Android hosts embed these archives into the app's own .so; keep the
+    # static objects position independent so add_subdirectory + vn_core works.
+    set_target_properties(vn_core vn_preview PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
 enable_testing()
 
 option(VN_BUILD_PLAYER "Build vn_player demo executable" OFF)

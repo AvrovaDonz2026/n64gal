@@ -39,6 +39,19 @@ int main(void) {
     if (expect_known_name("host compiler", vn_platform_host_compiler_name()) != 0) {
         return 1;
     }
+#if defined(__ANDROID__)
+    if (expect_string("host os", vn_platform_host_os_name(), "android") != 0) {
+        return 1;
+    }
+#elif defined(__APPLE__)
+    if (expect_string("host os", vn_platform_host_os_name(), "macos") != 0) {
+        return 1;
+    }
+#elif defined(__linux__)
+    if (expect_string("host os", vn_platform_host_os_name(), "linux") != 0) {
+        return 1;
+    }
+#endif
 
     t0 = vn_platform_now_ms();
     t1 = vn_platform_now_ms();
@@ -111,6 +124,10 @@ int main(void) {
         return 1;
     }
 
+    (void)printf("test_platform_paths host_os=%s host_arch=%s host_compiler=%s\n",
+                 vn_platform_host_os_name(),
+                 vn_platform_host_arch_name(),
+                 vn_platform_host_compiler_name());
     (void)printf("test_platform_paths ok\n");
     return 0;
 }

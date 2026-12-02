@@ -171,6 +171,20 @@ cc -std=c89 -pedantic-errors -Wall -Wextra -Werror -Iinclude \
 11. `--save-slot=<N>`
 12. `--save-timestamp=<N>`
 
+### 4. macOS 与 Android
+
+macOS 使用原生 C89 构建；CI 在 Apple Silicon（`macos-15`）和 Intel（`macos-15-intel`）上执行渲染 smoke。arm64 断言实际后端为 `neon`；Intel 先读 `sysctl -n hw.optional.avx2_0`，只有系统明确暴露 AVX2 时才要求 `avx2`，被虚拟化屏蔽时只接受精确的 `scalar` 回退。
+
+Android 是库优先接入，不附带 JNI、Activity、Surface 或 APK：
+
+```bash
+export ANDROID_NDK_HOME=/path/to/ndk/29.0.14206865
+ANDROID_ABI=arm64-v8a BUILD_DIR=build_android_arm64 ./scripts/ci/run_android_ndk_build.sh
+ANDROID_ABI=x86_64 BUILD_DIR=build_android_x86_64 ./scripts/ci/run_android_ndk_build.sh
+```
+
+在宿主 app 的 CMake 中 `add_subdirectory(path/to/n64gal)` 并链接 `vn_core`；Android 构建会为该静态归档打开 PIC，便于并入 app 自己的 `.so`。宿主通过真实且当前进程可读的 pack 路径调用 `vn_runtime_*`，并自行负责画面呈现、保存目录与生命周期。CI 在 x86_64 emulator 上执行 `test_runtime_api`、`test_resource_texture_backend`（真实内容 CRC 由测试自身固定）与平台身份测试，不强制模拟器暴露 AVX2；arm64-v8a 只提供 NDK 构建/ELF 证据。该矩阵只表示构建与运行 smoke，不改变 `docs/compat-matrix.md` 的正式平台承诺。
+
 ## Preview
 
 `vn_previewd` 用于 editor / CI / 脚本驱动的结构化预览。
