@@ -17,13 +17,24 @@ typedef struct {
     vn_u8 ia8[2];
     vn_u8 truncated[1];
     vn_u8 crossfade_new[8];
+    vn_u8 clipped_rgba16[TEST_WIDTH * 3u * 2u];
 } TestTextureSource;
 
 static void test_source_init(TestTextureSource* source) {
+    static const vn_u8 clipped_rgba16[TEST_WIDTH * 3u * 2u] = {
+        0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+        0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+        0x00u, 0x00u, 0x44u, 0x9Fu, 0x6Eu, 0x79u, 0x90u, 0x13u,
+        0x90u, 0x12u, 0x00u, 0x00u, 0x3Au, 0xE9u, 0x00u, 0x00u,
+        0x00u, 0x00u, 0x00u, 0x00u, 0x81u, 0x3Du, 0xAAu, 0xD7u,
+        0xD4u, 0xB1u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u
+    };
+
     if (source == (TestTextureSource*)0) {
         return;
     }
     (void)memset(source, 0, sizeof(*source));
+    (void)memcpy(source->clipped_rgba16, clipped_rgba16, sizeof(source->clipped_rgba16));
 
     source->rgba16[0] = 0xF8u;
     source->rgba16[1] = 0x01u;
@@ -113,6 +124,15 @@ static int test_texture_lookup(void* user,
         out_view->format = VN_TEXTURE_FORMAT_RGBA16;
         return VN_OK;
     }
+    if (tex_id == 7u) {
+        out_view->data = source->clipped_rgba16;
+        out_view->data_size = (vn_u32)sizeof(source->clipped_rgba16);
+        out_view->width = TEST_WIDTH;
+        out_view->height = 3u;
+        out_view->format = VN_TEXTURE_FORMAT_RGBA16;
+        return VN_OK;
+    }
+
     return VN_E_FORMAT;
 }
 
@@ -160,6 +180,65 @@ static int expect_pixel(const char* label,
                       (unsigned int)index,
                       (unsigned int)expected,
                       (unsigned int)pixels[index]);
+        return 1;
+    }
+    return 0;
+}
+
+static int test_clipped_resource_scaling(void) {
+    static const vn_u32 up_expected[2][6] = {
+        {0xFF42947Bu, 0xFF42947Bu, 0xFF6BCEE7u, 0xFF94004Au, 0xFF94004Au, 0xFF123456u},
+        {0xFF123456u, 0xFF123456u, 0xFF8421F7u, 0xFFAD5A5Au, 0xFFAD5A5Au, 0xFFD694C6u}
+    };
+    vn_u32 pixels[TEST_PIXELS];
+    VNRenderOp op;
+    VNRenderRect clip;
+    vn_u32 x;
+    vn_u32 y;
+    int rc;
+
+    fill_pixels(pixels, TEST_PIXELS, 0xFF123456u);
+    fill_resource_op(&op, VN_OP_SPRITE, 7u, -1, -1, 13u, 3u, 255u);
+    clip.x = 1u;
+    clip.y = 0u;
+    clip.w = 6u;
+    clip.h = 2u;
+    rc = vn_pp_draw_resource_texture(pixels, TEST_WIDTH, TEST_HEIGHT, &op, &clip);
+    if (rc != VN_OK) {
+        (void)fprintf(stderr, "clipped upsample failed rc=%d\n", rc);
+        return 1;
+    }
+    for (y = 0u; y < 2u; ++y) {
+        for (x = 0u; x < 6u; ++x) {
+            if (expect_pixel("clipped upsample",
+                             pixels,
+                             y * TEST_WIDTH + x + 1u,
+                             up_expected[y][x]) != 0) {
+                return 1;
+            }
+        }
+    }
+    if (expect_pixel("upsample clipped left", pixels, 0u, 0xFF123456u) != 0 ||
+        expect_pixel("upsample clipped right", pixels, 7u, 0xFF123456u) != 0 ||
+        expect_pixel("upsample clipped below", pixels, 2u * TEST_WIDTH + 1u, 0xFF123456u) != 0) {
+        return 1;
+    }
+
+    fill_pixels(pixels, TEST_PIXELS, 0xFF123456u);
+    fill_resource_op(&op, VN_OP_SPRITE, 7u, -2, -1, 4u, 6u, 255u);
+    clip.x = 0u;
+    clip.y = 2u;
+    clip.w = 2u;
+    clip.h = 1u;
+    rc = vn_pp_draw_resource_texture(pixels, TEST_WIDTH, TEST_HEIGHT, &op, &clip);
+    if (rc != VN_OK) {
+        (void)fprintf(stderr, "clipped downsample failed rc=%d\n", rc);
+        return 1;
+    }
+    if (expect_pixel("downsample transparent sample", pixels, 2u * TEST_WIDTH, 0xFF123456u) != 0 ||
+        expect_pixel("downsample following sample", pixels, 2u * TEST_WIDTH + 1u, 0xFF395AA5u) != 0 ||
+        expect_pixel("downsample clipped right", pixels, 2u * TEST_WIDTH + 2u, 0xFF123456u) != 0 ||
+        expect_pixel("downsample clipped below", pixels, 3u * TEST_WIDTH, 0xFF123456u) != 0) {
         return 1;
     }
     return 0;
@@ -890,7 +969,8 @@ int main(void) {
     int rc;
 
     test_source_init(&source);
-    if (test_framebuffer_state() != 0 || test_reference_formats(&source) != 0) {
+    if (test_framebuffer_state() != 0 || test_reference_formats(&source) != 0 ||
+        test_clipped_resource_scaling() != 0) {
         vn_texture_source_unbind();
         return 1;
     }

@@ -40,10 +40,16 @@ require_tool() {
 
 run_capture() {
   local log_path
+  local rc
   log_path="$1"
   shift
-  "$@" >"$log_path" 2>&1
-  cat "$log_path"
+  if "$@" >"$log_path" 2>&1; then
+    cat "$log_path"
+  else
+    rc=$?
+    cat "$log_path"
+    return "$rc"
+  fi
 }
 
 assert_log_has() {
@@ -167,21 +173,21 @@ fi
 rvv_smoke() {
   run_capture "$LOG_DIR/player_rvv_forced.log" \
     "$QEMU_BIN" -cpu "$QEMU_RVV_CPU" -L "$QEMU_SYSROOT" "$BUILD_DIR/vn_player_rvv" \
-    --backend=rvv --scene=S0 --frames=2 --dt-ms=16
-  assert_log_has "$LOG_DIR/player_rvv_forced.log" "backend=rvv"
+    --backend=rvv --scene=S0 --frames=2 --dt-ms=16 || return $?
+  assert_log_has "$LOG_DIR/player_rvv_forced.log" "backend=rvv" || return $?
   run_capture "$LOG_DIR/player_rvv_auto.log" \
     "$QEMU_BIN" -cpu "$QEMU_RVV_CPU" -L "$QEMU_SYSROOT" "$BUILD_DIR/vn_player_rvv" \
-    --scene=S0 --frames=2 --dt-ms=16
-  assert_log_has "$LOG_DIR/player_rvv_auto.log" "backend=rvv"
+    --scene=S0 --frames=2 --dt-ms=16 || return $?
+  assert_log_has "$LOG_DIR/player_rvv_auto.log" "backend=rvv" || return $?
   run_capture "$LOG_DIR/test_backend_consistency_rvv.log" \
-    "$QEMU_BIN" -cpu "$QEMU_RVV_CPU" -L "$QEMU_SYSROOT" "$BUILD_DIR/test_backend_consistency_rvv"
-  assert_log_has "$LOG_DIR/test_backend_consistency_rvv.log" "test_backend_consistency ok"
+    "$QEMU_BIN" -cpu "$QEMU_RVV_CPU" -L "$QEMU_SYSROOT" "$BUILD_DIR/test_backend_consistency_rvv" || return $?
+  assert_log_has "$LOG_DIR/test_backend_consistency_rvv.log" "test_backend_consistency ok" || return $?
   run_capture "$LOG_DIR/test_renderer_dirty_submit_rvv.log" \
-    "$QEMU_BIN" -cpu "$QEMU_RVV_CPU" -L "$QEMU_SYSROOT" "$BUILD_DIR/test_renderer_dirty_submit_rvv"
-  assert_log_has "$LOG_DIR/test_renderer_dirty_submit_rvv.log" "matched backend=rvv"
+    "$QEMU_BIN" -cpu "$QEMU_RVV_CPU" -L "$QEMU_SYSROOT" "$BUILD_DIR/test_renderer_dirty_submit_rvv" || return $?
+  assert_log_has "$LOG_DIR/test_renderer_dirty_submit_rvv.log" "matched backend=rvv" || return $?
   run_capture "$LOG_DIR/test_resource_texture_backend_rvv.log" \
-    "$QEMU_BIN" -cpu "$QEMU_RVV_CPU" -L "$QEMU_SYSROOT" "$BUILD_DIR/test_resource_texture_backend_rvv"
-  assert_log_has "$LOG_DIR/test_resource_texture_backend_rvv.log" "test_resource_texture_backend ok"
+    "$QEMU_BIN" -cpu "$QEMU_RVV_CPU" -L "$QEMU_SYSROOT" "$BUILD_DIR/test_resource_texture_backend_rvv" || return $?
+  assert_log_has "$LOG_DIR/test_resource_texture_backend_rvv.log" "test_resource_texture_backend ok" || return $?
 }
 
 if rvv_smoke; then
