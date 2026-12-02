@@ -25,6 +25,12 @@
 #define VN_OS_WINDOWS 0
 #endif
 
+#if defined(__ANDROID__)
+#define VN_OS_ANDROID 1
+#else
+#define VN_OS_ANDROID 0
+#endif
+
 #if defined(__linux__)
 #define VN_OS_LINUX 1
 #else
@@ -99,6 +105,8 @@
 
 #if VN_OS_WINDOWS
 #define VN_HOST_OS_NAME "windows"
+#elif VN_OS_ANDROID
+#define VN_HOST_OS_NAME "android"
 #elif VN_OS_LINUX
 #define VN_HOST_OS_NAME "linux"
 #elif VN_OS_MACOS
