@@ -362,6 +362,120 @@ static int vn_pp_lookup_resource_texture(vn_u16 texture_id,
     return vn_pp_validate_texture_view(out_view);
 }
 
+static int vn_pp_draw_resource_scaled_spans(vn_u32* framebuffer,
+                                            vn_u32 framebuffer_width,
+                                            const VNTextureView* view,
+                                            const VNRenderOp* op,
+                                            vn_u32 x0,
+                                            vn_u32 y0,
+                                            vn_u32 x1,
+                                            vn_u32 y1) {
+    vn_u32 local_x_start;
+    vn_u32 source_x_numerator;
+    vn_u32 source_x_start;
+    vn_u32 source_x_error_start;
+    vn_u32 source_x_step_error;
+    vn_u32 source_x_span_first;
+    vn_u32 source_x_span_base;
+    vn_u32 source_x_span_remainder;
+    vn_u32 yy;
+
+    /*
+     * Reachable only when op->w >= 2 * view->width, so the horizontal source
+     * step is zero and view->width % op->w equals view->width: each source
+     * texel covers a run of >= 2 destination pixels. The first span length is
+     * ceil((op->w - error) / step_error); later spans alternate base/base+1 so
+     * the floor(local_x * view->width / op->w) stepping contract is preserved
+     * without per-span division.
+     */
+    local_x_start = (vn_u32)((int)x0 - (int)op->x);
+    source_x_numerator = local_x_start * (vn_u32)view->width;
+    source_x_start = source_x_numerator / (vn_u32)op->w;
+    source_x_error_start = source_x_numerator % (vn_u32)op->w;
+    source_x_step_error = (vn_u32)view->width;
+    source_x_span_first = (((vn_u32)op->w - source_x_error_start - 1u) /
+                           source_x_step_error) + 1u;
+    source_x_span_base = (vn_u32)op->w / source_x_step_error;
+    source_x_span_remainder = (vn_u32)op->w % source_x_step_error;
+
+    for (yy = y0; yy < y1; ++yy) {
+        vn_u32 local_y;
+        vn_u32 source_y;
+        vn_u32 source_row;
+        vn_u32 framebuffer_row;
+        vn_u32 xx;
+        vn_u32 source_x;
+        vn_u32 source_x_error;
+
+        local_y = (vn_u32)((int)yy - (int)op->y);
+        source_y = (local_y * (vn_u32)view->height) / (vn_u32)op->h;
+        if (source_y >= (vn_u32)view->height) {
+            source_y = (vn_u32)view->height - 1u;
+        }
+        source_row = source_y * (vn_u32)view->width;
+        framebuffer_row = yy * framebuffer_width;
+        source_x = source_x_start;
+        source_x_error = source_x_error_start;
+        xx = x0;
+
+        while (xx < x1) {
+            vn_u32 source_x_span;
+            vn_u32 remaining;
+            vn_u32 texel;
+            vn_u32 color;
+            vn_u32 framebuffer_index;
+            vn_u32 span_offset;
+            vn_u8 source_alpha;
+            vn_u8 effective_alpha;
+
+            if (xx == x0) {
+                source_x_span = source_x_span_first;
+            } else {
+                source_x_span = source_x_span_base;
+                if (source_x_error < source_x_span_remainder) {
+                    source_x_span += 1u;
+                }
+            }
+            remaining = x1 - xx;
+            if (source_x_span > remaining) {
+                source_x_span = remaining;
+            }
+
+            texel = vn_pp_sample_resource_texel(view, source_row + source_x);
+            source_alpha = (vn_u8)((texel >> 24) & 0xFFu);
+            effective_alpha = vn_pp_mul_alpha(source_alpha, op->alpha);
+            source_x += 1u;
+            source_x_error += source_x_span * source_x_step_error;
+            if (source_x_error >= (vn_u32)op->w) {
+                source_x_error -= (vn_u32)op->w;
+            } else {
+                source_x += 1u;
+            }
+            if (effective_alpha == 0u) {
+                xx += source_x_span;
+                continue;
+            }
+
+            color = 0xFF000000u | (texel & 0x00FFFFFFu);
+            framebuffer_index = framebuffer_row + xx;
+            if (effective_alpha >= 255u) {
+                for (span_offset = 0u; span_offset < source_x_span; ++span_offset) {
+                    framebuffer[framebuffer_index + span_offset] = color;
+                }
+            } else {
+                for (span_offset = 0u; span_offset < source_x_span; ++span_offset) {
+                    framebuffer[framebuffer_index + span_offset] =
+                        vn_pp_blend_rgb(framebuffer[framebuffer_index + span_offset],
+                                        color,
+                                        effective_alpha);
+                }
+            }
+            xx += source_x_span;
+        }
+    }
+    return VN_OK;
+}
+
 int vn_pp_draw_resource_texture(vn_u32* framebuffer,
                                 vn_u32 framebuffer_width,
                                 vn_u32 framebuffer_height,
@@ -401,6 +515,16 @@ int vn_pp_draw_resource_texture(vn_u32* framebuffer,
     rc = vn_pp_lookup_resource_texture(op->tex_id, &view);
     if (rc != VN_OK) {
         return rc;
+    }
+    if ((vn_u32)view.width * 2u <= (vn_u32)op->w) {
+        return vn_pp_draw_resource_scaled_spans(framebuffer,
+                                                framebuffer_width,
+                                                &view,
+                                                op,
+                                                x0,
+                                                y0,
+                                                x1,
+                                                y1);
     }
     /* Quotient plus remainder preserves floor(local_x * view.width / op->w). */
     local_x_start = (vn_u32)((int)x0 - (int)op->x);

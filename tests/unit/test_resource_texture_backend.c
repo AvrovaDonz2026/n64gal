@@ -259,6 +259,7 @@ static int test_clipped_resource_scaling(void) {
 static int test_reference_formats(TestTextureSource* source) {
     vn_u32 pixels[16];
     VNRenderOp op;
+    VNRenderRect clip;
     int rc;
 
     rc = vn_texture_source_bind(test_texture_lookup, source);
@@ -317,6 +318,34 @@ static int test_reference_formats(TestTextureSource* source) {
     }
     if (expect_pixel("ia8 opaque", pixels, 0u, 0xFF808080u) != 0 ||
         expect_pixel("ia8 source alpha", pixels, 1u, 0xFF242424u) != 0) {
+        return 1;
+    }
+
+    fill_pixels(pixels, 16u, 0xFF000000u);
+    pixels[0] = 0xFFABCDEFu;
+    pixels[1] = 0xFF000000u;
+    pixels[2] = 0xFF102030u;
+    pixels[3] = 0xFF405060u;
+    pixels[4] = 0xFF8090A0u;
+    pixels[5] = 0xFFA1B2C3u;
+    pixels[6] = 0xFF123456u;
+    fill_resource_op(&op, VN_OP_SPRITE, 9u, 0, 0, 7u, 1u, 128u);
+    clip.x = 1u;
+    clip.y = 0u;
+    clip.w = 5u;
+    clip.h = 1u;
+    rc = vn_pp_draw_resource_texture(pixels, 6u, 4u, &op, &clip);
+    if (rc != VN_OK) {
+        (void)fprintf(stderr, "clipped ia8 upscale failed rc=%d\n", rc);
+        return 1;
+    }
+    if (expect_pixel("clipped ia8 opaque span", pixels, 1u, 0xFF808080u) != 0 ||
+        expect_pixel("clipped ia8 opaque blend", pixels, 2u, 0xFF889098u) != 0 ||
+        expect_pixel("clipped ia8 partial span", pixels, 3u, 0xFF535F6Bu) != 0 ||
+        expect_pixel("clipped ia8 partial blend", pixels, 4u, 0xFF828E9Au) != 0 ||
+        expect_pixel("clipped ia8 transparent span", pixels, 5u, 0xFFA1B2C3u) != 0 ||
+        expect_pixel("clipped ia8 left", pixels, 0u, 0xFFABCDEFu) != 0 ||
+        expect_pixel("clipped ia8 right", pixels, 6u, 0xFF123456u) != 0) {
         return 1;
     }
 
