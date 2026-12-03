@@ -546,6 +546,16 @@ int vn_pp_draw_resource_crossfade(vn_u32* framebuffer,
     vn_u32 x1;
     vn_u32 y1;
     vn_u32 yy;
+    vn_u32 local_x_start;
+    vn_u32 numerator;
+    vn_u32 from_x_start;
+    vn_u32 to_x_start;
+    vn_u32 from_x_remainder_start;
+    vn_u32 to_x_remainder_start;
+    vn_u32 from_x_step;
+    vn_u32 to_x_step;
+    vn_u32 from_x_step_remainder;
+    vn_u32 to_x_step_remainder;
     int rc;
 
     if (framebuffer == (vn_u32*)0 ||
@@ -574,6 +584,18 @@ int vn_pp_draw_resource_crossfade(vn_u32* framebuffer,
         return rc;
     }
 
+    /* Clipping bounds the 16-bit product; quotient and remainder preserve floor(local_x * view.width / op.w). */
+    local_x_start = (vn_u32)((int)x0 - (int)from_op->x);
+    numerator = local_x_start * (vn_u32)from_view.width;
+    from_x_start = numerator / (vn_u32)from_op->w;
+    from_x_remainder_start = numerator % (vn_u32)from_op->w;
+    from_x_step = (vn_u32)from_view.width / (vn_u32)from_op->w;
+    from_x_step_remainder = (vn_u32)from_view.width % (vn_u32)from_op->w;
+    numerator = local_x_start * (vn_u32)to_view.width;
+    to_x_start = numerator / (vn_u32)to_op->w;
+    to_x_remainder_start = numerator % (vn_u32)to_op->w;
+    to_x_step = (vn_u32)to_view.width / (vn_u32)to_op->w;
+    to_x_step_remainder = (vn_u32)to_view.width % (vn_u32)to_op->w;
     for (yy = y0; yy < y1; ++yy) {
         vn_u32 local_y;
         vn_u32 from_y;
@@ -581,6 +603,10 @@ int vn_pp_draw_resource_crossfade(vn_u32* framebuffer,
         vn_u32 from_row;
         vn_u32 to_row;
         vn_u32 framebuffer_row;
+        vn_u32 from_x;
+        vn_u32 to_x;
+        vn_u32 from_x_remainder;
+        vn_u32 to_x_remainder;
         vn_u32 xx;
 
         local_y = (vn_u32)((int)yy - (int)from_op->y);
@@ -595,24 +621,16 @@ int vn_pp_draw_resource_crossfade(vn_u32* framebuffer,
         from_row = from_y * (vn_u32)from_view.width;
         to_row = to_y * (vn_u32)to_view.width;
         framebuffer_row = yy * framebuffer_width;
+        from_x = from_x_start;
+        to_x = to_x_start;
+        from_x_remainder = from_x_remainder_start;
+        to_x_remainder = to_x_remainder_start;
 
         for (xx = x0; xx < x1; ++xx) {
-            vn_u32 local_x;
-            vn_u32 from_x;
-            vn_u32 to_x;
             vn_u32 from_texel;
             vn_u32 to_texel;
             vn_u32 framebuffer_index;
 
-            local_x = (vn_u32)((int)xx - (int)from_op->x);
-            from_x = (local_x * (vn_u32)from_view.width) / (vn_u32)from_op->w;
-            to_x = (local_x * (vn_u32)to_view.width) / (vn_u32)to_op->w;
-            if (from_x >= (vn_u32)from_view.width) {
-                from_x = (vn_u32)from_view.width - 1u;
-            }
-            if (to_x >= (vn_u32)to_view.width) {
-                to_x = (vn_u32)to_view.width - 1u;
-            }
             from_texel = vn_pp_sample_resource_texel(&from_view, from_row + from_x);
             to_texel = vn_pp_sample_resource_texel(&to_view, to_row + to_x);
             framebuffer_index = framebuffer_row + xx;
@@ -622,6 +640,18 @@ int vn_pp_draw_resource_crossfade(vn_u32* framebuffer,
                 to_texel,
                 from_op->alpha,
                 to_op->alpha);
+            from_x += from_x_step;
+            from_x_remainder += from_x_step_remainder;
+            if (from_x_remainder >= (vn_u32)from_op->w) {
+                from_x_remainder -= (vn_u32)from_op->w;
+                from_x += 1u;
+            }
+            to_x += to_x_step;
+            to_x_remainder += to_x_step_remainder;
+            if (to_x_remainder >= (vn_u32)to_op->w) {
+                to_x_remainder -= (vn_u32)to_op->w;
+                to_x += 1u;
+            }
         }
     }
     return VN_OK;

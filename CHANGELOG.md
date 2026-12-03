@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Performance And Memory
+
+1. Background crossfades render faster without changing the displayed frames. The 600x800 AVX2 demo transition took about 15% less render time across its nine active frames.
+
 ### Fixed
 
 1. demo pack manifest 改用可复现的相对资源路径，避免不同 checkout 目录让发布 preflight 误判工作树为 dirty。

@@ -15,6 +15,7 @@ typedef struct {
     vn_u8 rgba16[8];
     vn_u8 ci8[514];
     vn_u8 ia8[2];
+    vn_u8 ia8_upscale[3];
     vn_u8 truncated[1];
     vn_u8 crossfade_new[8];
     vn_u8 clipped_rgba16[TEST_WIDTH * 3u * 2u];
@@ -54,6 +55,9 @@ static void test_source_init(TestTextureSource* source) {
 
     source->ia8[0] = 0xFFu;
     source->ia8[1] = 0x88u;
+    source->ia8_upscale[0] = 0xFFu;
+    source->ia8_upscale[1] = 0x88u;
+    source->ia8_upscale[2] = 0xF0u;
     source->truncated[0] = 0u;
 
     source->crossfade_new[0] = 0xF8u;
@@ -96,6 +100,14 @@ static int test_texture_lookup(void* user,
         out_view->data = source->ia8;
         out_view->data_size = (vn_u32)sizeof(source->ia8);
         out_view->width = 2u;
+        out_view->height = 1u;
+        out_view->format = VN_TEXTURE_FORMAT_IA8;
+        return VN_OK;
+    }
+    if (tex_id == 9u) {
+        out_view->data = source->ia8_upscale;
+        out_view->data_size = (vn_u32)sizeof(source->ia8_upscale);
+        out_view->width = 3u;
         out_view->height = 1u;
         out_view->format = VN_TEXTURE_FORMAT_IA8;
         return VN_OK;
@@ -484,11 +496,18 @@ static int test_resource_crossfade(void) {
         VN_RENDERER_FLAG_FORCE_NEON,
         VN_RENDERER_FLAG_FORCE_RVV
     };
+    static const vn_u32 clipped_expected[] = {
+        0xFFFF8080u, 0xFFA32424u, 0xFF24A324u, 0xFF007F00u, 0xFF007F00u
+    };
     VNRenderOp ops[3];
     VNRenderOp invalid_to;
+    VNRenderOp clipped_from;
+    VNRenderOp clipped_to;
+    VNRenderRect clip;
     vn_u32 scalar_pixels[TEST_PIXELS];
     vn_u32 actual_pixels[TEST_PIXELS];
     vn_u32 direct_pixels[4];
+    vn_u32 clipped_pixels[8];
     char backend_name[16];
     vn_u32 i;
     int rc;
@@ -598,6 +617,40 @@ static int test_resource_crossfade(void) {
             compare_pixels("backend dirty crossfade", scalar_pixels, actual_pixels) != 0) {
             return 1;
         }
+    }
+
+    fill_resource_op(&clipped_from, VN_OP_SPRITE, 1u, 0, 0, 7u, 1u, 127u);
+    fill_resource_op(&clipped_to, VN_OP_SPRITE, 9u, 0, 0, 7u, 1u, 128u);
+    clipped_from.flags = (vn_u8)(VN_OP_FLAG_RESOURCE_TEXTURE |
+                                  VN_OP_FLAG_RESOURCE_CROSSFADE_FROM);
+    clipped_to.flags = (vn_u8)(VN_OP_FLAG_RESOURCE_TEXTURE |
+                                VN_OP_FLAG_RESOURCE_CROSSFADE_TO);
+    fill_pixels(clipped_pixels, 8u, 0xFF000000u);
+    clip.x = 2u;
+    clip.y = 0u;
+    clip.w = 5u;
+    clip.h = 1u;
+    rc = vn_pp_draw_resource_crossfade(clipped_pixels,
+                                       8u,
+                                       1u,
+                                       &clipped_from,
+                                       &clipped_to,
+                                       &clip);
+    if (rc != VN_OK) {
+        (void)fprintf(stderr, "clipped crossfade failed rc=%d\n", rc);
+        return 1;
+    }
+    if (expect_pixel("crossfade clipped left", clipped_pixels, 0u, 0xFF000000u) != 0 ||
+        expect_pixel("crossfade clipped left", clipped_pixels, 1u, 0xFF000000u) != 0 ||
+        expect_pixel("crossfade clipped start", clipped_pixels, 2u, clipped_expected[0]) != 0 ||
+        expect_pixel("crossfade from carry", clipped_pixels, 4u, clipped_expected[2]) != 0 ||
+        expect_pixel("crossfade to carry", clipped_pixels, 5u, clipped_expected[3]) != 0 ||
+        expect_pixel("crossfade clipped end", clipped_pixels, 6u, clipped_expected[4]) != 0 ||
+        expect_pixel("crossfade clipped right", clipped_pixels, 7u, 0xFF000000u) != 0) {
+        return 1;
+    }
+    if (expect_pixel("crossfade intermediate", clipped_pixels, 3u, clipped_expected[1]) != 0) {
+        return 1;
     }
     return 0;
 }
