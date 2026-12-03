@@ -4,6 +4,12 @@
 #include "vn_error.h"
 
 #define VN_DIRTY_FULL_REDRAW_THRESHOLD_PERCENT 60u
+typedef struct {
+    vn_u32 min_x;
+    vn_u32 min_y;
+    vn_u32 end_x;
+    vn_u32 end_y;
+} DirtyTileBounds;
 
 static vn_u16 dirty_tiles_x(vn_u16 width) {
     return (vn_u16)((width + (vn_u16)(VN_DIRTY_TILE_SIZE - 1u)) / (vn_u16)VN_DIRTY_TILE_SIZE);
@@ -161,7 +167,8 @@ static int dirty_compute_rect(const VNRenderOp* op,
 
 static void dirty_mark_rect(const VNDirtyPlannerState* state,
                             const VNDirtyRect* rect,
-                            vn_u32* marked_tile_count) {
+                            vn_u32* marked_tile_count,
+                            DirtyTileBounds* tile_bounds) {
     vn_u32 tile_x0;
     vn_u32 tile_y0;
     vn_u32 tile_x1;
@@ -172,6 +179,7 @@ static void dirty_mark_rect(const VNDirtyPlannerState* state,
     if (state == (const VNDirtyPlannerState*)0 ||
         rect == (const VNDirtyRect*)0 ||
         marked_tile_count == (vn_u32*)0 ||
+        tile_bounds == (DirtyTileBounds*)0 ||
         dirty_rect_is_empty(rect) != VN_FALSE) {
         return;
     }
@@ -186,6 +194,18 @@ static void dirty_mark_rect(const VNDirtyPlannerState* state,
     }
     if (tile_y1 >= state->tiles_y) {
         tile_y1 = (vn_u32)state->tiles_y - 1u;
+    }
+    if (tile_x0 < tile_bounds->min_x) {
+        tile_bounds->min_x = tile_x0;
+    }
+    if (tile_y0 < tile_bounds->min_y) {
+        tile_bounds->min_y = tile_y0;
+    }
+    if (tile_x1 + 1u > tile_bounds->end_x) {
+        tile_bounds->end_x = tile_x1 + 1u;
+    }
+    if (tile_y1 + 1u > tile_bounds->end_y) {
+        tile_bounds->end_y = tile_y1 + 1u;
     }
 
     for (y = tile_y0; y <= tile_y1; ++y) {
@@ -214,19 +234,22 @@ static void dirty_plan_set_full_redraw(const VNDirtyPlannerState* state, VNDirty
     }
 }
 
-static int dirty_collect_rects(const VNDirtyPlannerState* state, VNDirtyPlan* plan) {
+static int dirty_collect_rects(const VNDirtyPlannerState* state,
+                               VNDirtyPlan* plan,
+                               const DirtyTileBounds* tile_bounds) {
     vn_u32 y;
     vn_u32 x;
     vn_u32 rect_count;
 
-    if (state == (const VNDirtyPlannerState*)0 || plan == (VNDirtyPlan*)0) {
+    if (state == (const VNDirtyPlannerState*)0 || plan == (VNDirtyPlan*)0 ||
+        tile_bounds == (const DirtyTileBounds*)0) {
         return VN_E_INVALID_ARG;
     }
 
     rect_count = 0u;
-    for (y = 0u; y < (vn_u32)state->tiles_y; ++y) {
-        x = 0u;
-        while (x < (vn_u32)state->tiles_x) {
+    for (y = tile_bounds->min_y; y < tile_bounds->end_y; ++y) {
+        x = tile_bounds->min_x;
+        while (x < tile_bounds->end_x) {
             vn_u32 run_start;
             vn_u32 run_end;
             VNDirtyRect rect;
@@ -240,7 +263,7 @@ static int dirty_collect_rects(const VNDirtyPlannerState* state, VNDirtyPlan* pl
 
             run_start = x;
             run_end = x;
-            while ((run_end + 1u) < (vn_u32)state->tiles_x &&
+            while ((run_end + 1u) < tile_bounds->end_x &&
                    dirty_test_tile(state, y * (vn_u32)state->tiles_x + run_end + 1u) != VN_FALSE) {
                 run_end += 1u;
             }
@@ -386,6 +409,7 @@ int vn_dirty_planner_build(VNDirtyPlannerState* state,
     vn_u32 total_tiles;
     vn_u32 marked_tile_count;
     VNDirtyRect current_bounds;
+    DirtyTileBounds tile_bounds;
     int rc;
 
     if (state == (VNDirtyPlannerState*)0 ||
@@ -408,6 +432,11 @@ int vn_dirty_planner_build(VNDirtyPlannerState* state,
     out_plan->tiles_y = state->tiles_y;
     out_plan->bit_word_count = state->bit_word_count;
     dirty_bits_clear(state->dirty_bits, state->bit_word_count);
+    tile_bounds.min_x = (vn_u32)state->tiles_x;
+    tile_bounds.min_y = (vn_u32)state->tiles_y;
+    tile_bounds.end_x = 0u;
+    tile_bounds.end_y = 0u;
+
     total_tiles = (vn_u32)state->tiles_x * (vn_u32)state->tiles_y;
     marked_tile_count = 0u;
 
@@ -453,10 +482,10 @@ int vn_dirty_planner_build(VNDirtyPlannerState* state,
             return VN_OK;
         }
         if (dirty_rect_is_empty(&state->prev_bounds[i]) == VN_FALSE) {
-            dirty_mark_rect(state, &state->prev_bounds[i], &marked_tile_count);
+            dirty_mark_rect(state, &state->prev_bounds[i], &marked_tile_count, &tile_bounds);
         }
         if (dirty_rect_is_empty(&current_bounds) == VN_FALSE) {
-            dirty_mark_rect(state, &current_bounds, &marked_tile_count);
+            dirty_mark_rect(state, &current_bounds, &marked_tile_count, &tile_bounds);
         }
     }
 
@@ -469,7 +498,7 @@ int vn_dirty_planner_build(VNDirtyPlannerState* state,
         dirty_plan_set_full_redraw(state, out_plan);
         return VN_OK;
     }
-    rc = dirty_collect_rects(state, out_plan);
+    rc = dirty_collect_rects(state, out_plan, &tile_bounds);
     if (rc != VN_OK) {
         dirty_plan_set_full_redraw(state, out_plan);
         return VN_OK;

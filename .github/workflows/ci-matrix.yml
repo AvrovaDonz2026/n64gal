@@ -398,3 +398,122 @@ jobs:
             build_ci_riscv64/ci_logs
             build_ci_riscv64/ci_suite_summary.md
             build_ci_riscv64/golden_artifacts
+
+  macos-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native C89 build and renderer smoke
+        run: ./scripts/ci/run_macos_smoke.sh
+      - name: Publish macOS arm64 summary
+        if: always()
+        run: |
+          if [ -f build_ci_macos/ci_suite_summary.md ]; then
+            cat build_ci_macos/ci_suite_summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload macOS arm64 artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-macos-arm64
+          if-no-files-found: warn
+          path: |
+            build_ci_macos/ci_logs
+            build_ci_macos/ci_suite_summary.md
+
+  macos-x64:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Native C89 build and renderer smoke
+        run: ./scripts/ci/run_macos_smoke.sh
+      - name: Publish macOS x64 summary
+        if: always()
+        run: |
+          if [ -f build_ci_macos/ci_suite_summary.md ]; then
+            cat build_ci_macos/ci_suite_summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload macOS x64 artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-macos-x64
+          if-no-files-found: warn
+          path: |
+            build_ci_macos/ci_logs
+            build_ci_macos/ci_suite_summary.md
+
+  android-ndk:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_NDK_VERSION: "29.0.14206865"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve Android NDK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+            echo "Android SDK not found (ANDROID_SDK_ROOT/ANDROID_HOME unset)" >&2
+            exit 1
+          fi
+          NDK="$SDK/ndk/$ANDROID_NDK_VERSION"
+          if [ ! -d "$NDK" ]; then
+            if ! timeout 300 "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --install "ndk;$ANDROID_NDK_VERSION" </dev/null >/dev/null; then
+              echo "sdkmanager failed while installing ndk;$ANDROID_NDK_VERSION" >&2
+            fi
+            NDK="$SDK/ndk/$ANDROID_NDK_VERSION"
+          fi
+          if [ ! -d "$NDK" ]; then
+            echo "missing NDK: $NDK" >&2
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+      - name: Build Android arm64-v8a (library + tests)
+        env:
+          ANDROID_ABI: arm64-v8a
+          BUILD_DIR: build_ci_android_arm64
+        run: ./scripts/ci/run_android_ndk_build.sh
+      - name: Build Android x86_64 (library + tests)
+        env:
+          ANDROID_ABI: x86_64
+          BUILD_DIR: build_ci_android_x86_64
+        run: ./scripts/ci/run_android_ndk_build.sh
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run x86_64 Android runtime smoke
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: ./scripts/ci/run_android_emulator_smoke.sh
+      - name: Publish Android summaries
+        if: always()
+        run: |
+          for summary in \
+            build_ci_android_arm64/ci_build_summary.md \
+            build_ci_android_x86_64/ci_build_summary.md \
+            build_ci_android_x86_64/ci_logs/ci_emulator_summary.md; do
+            if [ -f "$summary" ]; then
+              cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - name: Upload Android artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-android-ndk
+          if-no-files-found: warn
+          path: |
+            build_ci_android_arm64/ci_logs
+            build_ci_android_arm64/ci_build_summary.md
+            build_ci_android_arm64/device_root/libvn_core.a
+            build_ci_android_x86_64/ci_logs
+            build_ci_android_x86_64/ci_build_summary.md
+            build_ci_android_x86_64/device_root/libvn_core.a
