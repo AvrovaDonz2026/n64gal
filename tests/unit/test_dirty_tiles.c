@@ -53,6 +53,106 @@ static void init_fade(VNRenderOp* op, vn_u8 alpha) {
     op->flags = 1u;
 }
 
+static int test_sparse_damage_bounds(void) {
+    VNDirtyPlannerState state;
+    VNDirtyPlan plan;
+    VNRenderOp ops[2];
+    VNRenderOp moved_ops[2];
+    vn_u32 bits[4];
+    vn_u32 bit_word_count;
+    vn_u16 screen_width;
+    vn_u16 screen_height;
+    int rc;
+
+    screen_width = (vn_u16)(VN_DIRTY_TILE_SIZE * 8u + 3u);
+    screen_height = (vn_u16)(VN_DIRTY_TILE_SIZE * 8u + 5u);
+    bit_word_count = vn_dirty_word_count(screen_width, screen_height);
+    if (bit_word_count == 0u || bit_word_count > 4u) {
+        (void)fprintf(stderr, "unexpected edge-test word count=%u\n",
+                      (unsigned int)bit_word_count);
+        return 1;
+    }
+
+    (void)memset(bits, 0, sizeof(bits));
+    vn_dirty_planner_init(&state, screen_width, screen_height, bits, bit_word_count);
+    init_clear(&ops[0], 200u);
+    init_sprite(&ops[1], 0, 0, VN_DIRTY_TILE_SIZE, VN_DIRTY_TILE_SIZE, 10u);
+    rc = vn_dirty_planner_build(&state, ops, 2u, &plan);
+    if (rc != VN_OK || plan.full_redraw == 0u) {
+        (void)fprintf(stderr, "edge-test initial build failed rc=%d\n", rc);
+        return 1;
+    }
+    vn_dirty_planner_commit(&state, ops, 2u);
+
+    moved_ops[0] = ops[0];
+    moved_ops[1] = ops[1];
+    init_sprite(&moved_ops[1],
+                (vn_i16)(screen_width - 3u),
+                (vn_i16)(screen_height - 5u),
+                VN_DIRTY_TILE_SIZE,
+                VN_DIRTY_TILE_SIZE,
+                10u);
+    rc = vn_dirty_planner_build(&state, moved_ops, 2u, &plan);
+    if (rc != VN_OK) {
+        (void)fprintf(stderr, "edge-test clipped build failed rc=%d\n", rc);
+        return 1;
+    }
+    if (plan.full_redraw != 0u || plan.dirty_tile_count != 2u ||
+        plan.dirty_rect_count != 2u ||
+        plan.rects[0].x != 0u || plan.rects[0].y != 0u ||
+        plan.rects[0].w != VN_DIRTY_TILE_SIZE || plan.rects[0].h != VN_DIRTY_TILE_SIZE ||
+        plan.rects[1].x != (vn_u16)(screen_width - 3u) ||
+        plan.rects[1].y != (vn_u16)(screen_height - 5u) ||
+        plan.rects[1].w != 3u || plan.rects[1].h != 5u) {
+        (void)fprintf(stderr,
+                      "clipped corner damage mismatch tiles=%u rects=%u full=%u\n",
+                      (unsigned int)plan.dirty_tile_count,
+                      (unsigned int)plan.dirty_rect_count,
+                      (unsigned int)plan.full_redraw);
+        return 1;
+    }
+
+    (void)memset(bits, 0, sizeof(bits));
+    vn_dirty_planner_init(&state, screen_width, screen_height, bits, bit_word_count);
+    init_clear(&ops[0], 200u);
+    init_sprite(&ops[1],
+                (vn_i16)VN_DIRTY_TILE_SIZE,
+                (vn_i16)VN_DIRTY_TILE_SIZE,
+                VN_DIRTY_TILE_SIZE,
+                (vn_u16)(VN_DIRTY_TILE_SIZE * 2u),
+                10u);
+    rc = vn_dirty_planner_build(&state, ops, 2u, &plan);
+    if (rc != VN_OK || plan.full_redraw == 0u) {
+        (void)fprintf(stderr, "merge-test initial build failed rc=%d\n", rc);
+        return 1;
+    }
+    vn_dirty_planner_commit(&state, ops, 2u);
+
+    moved_ops[0] = ops[0];
+    moved_ops[1] = ops[1];
+    moved_ops[1].x = (vn_i16)(VN_DIRTY_TILE_SIZE * 2u);
+    rc = vn_dirty_planner_build(&state, moved_ops, 2u, &plan);
+    if (rc != VN_OK) {
+        (void)fprintf(stderr, "merge-test moved build failed rc=%d\n", rc);
+        return 1;
+    }
+    if (plan.full_redraw != 0u || plan.dirty_tile_count != 4u ||
+        plan.dirty_rect_count != 1u ||
+        plan.rects[0].x != VN_DIRTY_TILE_SIZE ||
+        plan.rects[0].y != VN_DIRTY_TILE_SIZE ||
+        plan.rects[0].w != (vn_u16)(VN_DIRTY_TILE_SIZE * 2u) ||
+        plan.rects[0].h != (vn_u16)(VN_DIRTY_TILE_SIZE * 2u)) {
+        (void)fprintf(stderr,
+                      "vertically merged damage mismatch tiles=%u rects=%u full=%u\n",
+                      (unsigned int)plan.dirty_tile_count,
+                      (unsigned int)plan.dirty_rect_count,
+                      (unsigned int)plan.full_redraw);
+        return 1;
+    }
+
+    return 0;
+}
+
 int main(void) {
     VNDirtyPlannerState state;
     VNDirtyPlan plan;
@@ -112,9 +212,12 @@ int main(void) {
         (void)fprintf(stderr, "moved build failed rc=%d\n", rc);
         return 1;
     }
-    if (plan.full_redraw != 0u || plan.dirty_tile_count == 0u || plan.dirty_rect_count == 0u) {
+    if (plan.full_redraw != 0u || plan.dirty_tile_count != 6u ||
+        plan.dirty_rect_count != 1u ||
+        plan.rects[0].x != 8u || plan.rects[0].y != 8u ||
+        plan.rects[0].w != 24u || plan.rects[0].h != 16u) {
         (void)fprintf(stderr,
-                      "expected partial dirty plan tiles=%u rects=%u full=%u\n",
+                      "expected exact local dirty plan tiles=%u rects=%u full=%u\n",
                       (unsigned int)plan.dirty_tile_count,
                       (unsigned int)plan.dirty_rect_count,
                       (unsigned int)plan.full_redraw);
@@ -188,6 +291,10 @@ int main(void) {
                       (unsigned int)plan.dirty_tile_count,
                       (unsigned int)plan.dirty_rect_count,
                       (unsigned int)plan.full_redraw);
+        return 1;
+    }
+
+    if (test_sparse_damage_bounds() != 0) {
         return 1;
     }
 

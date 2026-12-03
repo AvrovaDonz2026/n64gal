@@ -85,11 +85,6 @@ int vn_runtime_session_step(VNRuntimeSession* session, VNRunResult* out_result) 
     double t_after_build;
     double t_after_raster;
     double frame_ms;
-    double vm_ms;
-    double build_ms;
-    double raster_ms;
-    double audio_ms;
-    double rss_mb;
     int rc;
     int build_cache_hit;
     int frame_reuse_active;
@@ -223,14 +218,20 @@ int vn_runtime_session_step(VNRuntimeSession* session, VNRunResult* out_result) 
                 session->frames_executed += 1u;
                 session->last_op_count = op_count;
 
-                vm_ms = t_after_vm - t_frame_start;
-                build_ms = t_after_build - t_after_vm;
-                raster_ms = t_after_raster - t_after_build;
                 frame_ms = t_after_raster - t_frame_start;
-                audio_ms = 0.0;
-                rss_mb = runtime_rss_mb();
 
                 if (session->trace != 0u && session->emit_logs != 0u) {
+                    double vm_ms;
+                    double build_ms;
+                    double raster_ms;
+                    double audio_ms;
+                    double rss_mb;
+
+                    vm_ms = t_after_vm - t_frame_start;
+                    build_ms = t_after_build - t_after_vm;
+                    raster_ms = t_after_raster - t_after_build;
+                    audio_ms = 0.0;
+                    rss_mb = runtime_rss_mb();
                     (void)printf("frame=%u frame_ms=%.3f vm_ms=%.3f build_ms=%.3f raster_ms=%.3f audio_ms=%.3f rss_mb=%.3f "
                                  "text=%u wait=%u end=%u fade=%u fade_remain=%u bgm=%u se=%u choice_count=%u choice_sel=%u choice_text=%u ",
                                  (unsigned int)session->state.frame_index,
