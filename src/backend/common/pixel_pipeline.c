@@ -657,6 +657,150 @@ static vn_u32 vn_pp_crossfade_pixel(vn_u32 dst,
     return 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
+/* Fast path for crossfades where both sources are upscaled to at least four times
+ * the op width: each texel covers a run of destination columns, so both texels
+ * and their four weights are fixed across the run and computed once per run.
+ * The per-pixel weight formula and rounding are unchanged; run boundaries are
+ * the exact ceil((tex + 1) * dst_w / src_w) of each cursor. */
+static int vn_pp_draw_resource_crossfade_scaled_spans(vn_u32* framebuffer,
+                                                      vn_u32 framebuffer_width,
+                                                      const VNTextureView* from_view,
+                                                      const VNTextureView* to_view,
+                                                      const VNRenderOp* from_op,
+                                                      const VNRenderOp* to_op,
+                                                      vn_u32 x0,
+                                                      vn_u32 y0,
+                                                      vn_u32 x1,
+                                                      vn_u32 y1) {
+    vn_u32 dst_w;
+    vn_u32 from_src_w;
+    vn_u32 to_src_w;
+    vn_u32 local_x_start;
+    vn_u32 local_x_end;
+    vn_u32 from_x_start;
+    vn_u32 from_next_start;
+    vn_u32 to_x_start;
+    vn_u32 to_next_start;
+    vn_u32 yy;
+
+    /* Pair validation gives both ops the same width and origin, so one
+     * destination width and one local x range drive both cursors. */
+    dst_w = (vn_u32)from_op->w;
+    from_src_w = (vn_u32)from_view->width;
+    to_src_w = (vn_u32)to_view->width;
+    /* Same floor(local_x * src_w / dst_w) seeding as the general path. The
+     * products stay inside 32 bits: clipping bounds local_x by dst_w and both
+     * extents are <= 65535. */
+    local_x_start = (vn_u32)((int)x0 - (int)from_op->x);
+    local_x_end = (vn_u32)((int)x1 - (int)from_op->x);
+    from_x_start = (local_x_start * from_src_w) / dst_w;
+    to_x_start = (local_x_start * to_src_w) / dst_w;
+    from_next_start = (((from_x_start + 1u) * dst_w) + (from_src_w - 1u)) / from_src_w;
+    to_next_start = (((to_x_start + 1u) * dst_w) + (to_src_w - 1u)) / to_src_w;
+
+    for (yy = y0; yy < y1; ++yy) {
+        vn_u32 local_y;
+        vn_u32 from_row;
+        vn_u32 to_row;
+        vn_u32 from_x;
+        vn_u32 to_x;
+        vn_u32 from_next;
+        vn_u32 to_next;
+        vn_u32 local_x;
+        vn_u32* dst;
+
+        /* Clipping keeps local_y below op->h, so the row offsets are already
+         * in range and need no clamp. */
+        local_y = (vn_u32)((int)yy - (int)from_op->y);
+        from_row = ((local_y * (vn_u32)from_view->height) / (vn_u32)from_op->h) * from_src_w;
+        to_row = ((local_y * (vn_u32)to_view->height) / (vn_u32)to_op->h) * to_src_w;
+        dst = framebuffer + yy * framebuffer_width + x0;
+        from_x = from_x_start;
+        to_x = to_x_start;
+        from_next = from_next_start;
+        to_next = to_next_start;
+        local_x = local_x_start;
+        while (local_x < local_x_end) {
+            vn_u32 span_end;
+            vn_u32 span;
+            vn_u32 span_offset;
+            vn_u32 from_texel;
+            vn_u32 to_texel;
+            vn_u32 from_weight;
+            vn_u32 to_weight;
+            vn_u32 dst_weight;
+            vn_u32 sum_red;
+            vn_u32 sum_green;
+            vn_u32 sum_blue;
+            vn_u32 color;
+
+            /* A merged run ends at the nearer cursor boundary: the smallest
+             * local_x with local_x * src_w >= (tex_x + 1) * dst_w, i.e. the
+             * ceiling. Each boundary depends only on its own cursor, so it is
+             * cached across the other cursor's advances. */
+            span_end = (from_next < to_next) ? from_next : to_next;
+            if (span_end > local_x_end) {
+                span_end = local_x_end;
+            }
+            span = span_end - local_x;
+
+            from_texel = vn_pp_sample_resource_texel(from_view, from_row + from_x);
+            to_texel = vn_pp_sample_resource_texel(to_view, to_row + to_x);
+            from_weight = ((from_texel >> 24) & 0xFFu) * (vn_u32)from_op->alpha;
+            to_weight = ((to_texel >> 24) & 0xFFu) * (vn_u32)to_op->alpha;
+            dst_weight = 65025u - from_weight - to_weight;
+            sum_red = ((from_texel >> 16) & 0xFFu) * from_weight +
+                      ((to_texel >> 16) & 0xFFu) * to_weight;
+            sum_green = ((from_texel >> 8) & 0xFFu) * from_weight +
+                        ((to_texel >> 8) & 0xFFu) * to_weight;
+            sum_blue = (from_texel & 0xFFu) * from_weight +
+                       (to_texel & 0xFFu) * to_weight;
+
+            if (dst_weight == 65025u) {
+                /* Both texels transparent: destination RGB is kept with alpha
+                 * forced opaque, matching the general path. */
+                for (span_offset = 0u; span_offset < span; ++span_offset) {
+                    dst[span_offset] = 0xFF000000u | (dst[span_offset] & 0x00FFFFFFu);
+                }
+            } else if (dst_weight == 0u) {
+                /* Both texels fully weighted: the destination drops out and
+                 * one constant color fills the whole run. */
+                color = 0xFF000000u |
+                        (((sum_red + 32512u) / 65025u) << 16) |
+                        (((sum_green + 32512u) / 65025u) << 8) |
+                        ((sum_blue + 32512u) / 65025u);
+                for (span_offset = 0u; span_offset < span; ++span_offset) {
+                    dst[span_offset] = color;
+                }
+            } else {
+                for (span_offset = 0u; span_offset < span; ++span_offset) {
+                    vn_u32 dst_pixel;
+
+                    dst_pixel = dst[span_offset];
+                    dst[span_offset] = 0xFF000000u |
+                        (((sum_red + ((dst_pixel >> 16) & 0xFFu) * dst_weight + 32512u) /
+                          65025u) << 16) |
+                        (((sum_green + ((dst_pixel >> 8) & 0xFFu) * dst_weight + 32512u) /
+                          65025u) << 8) |
+                        ((sum_blue + (dst_pixel & 0xFFu) * dst_weight + 32512u) / 65025u);
+                }
+            }
+
+            dst += span;
+            local_x = span_end;
+            if (from_next <= span_end) {
+                from_x += 1u;
+                from_next = (((from_x + 1u) * dst_w) + (from_src_w - 1u)) / from_src_w;
+            }
+            if (to_next <= span_end) {
+                to_x += 1u;
+                to_next = (((to_x + 1u) * dst_w) + (to_src_w - 1u)) / to_src_w;
+            }
+        }
+    }
+    return VN_OK;
+}
+
 int vn_pp_draw_resource_crossfade(vn_u32* framebuffer,
                                   vn_u32 framebuffer_width,
                                   vn_u32 framebuffer_height,
@@ -706,6 +850,22 @@ int vn_pp_draw_resource_crossfade(vn_u32* framebuffer,
     rc = vn_pp_lookup_resource_texture(to_op->tex_id, &to_view);
     if (rc != VN_OK) {
         return rc;
+    }
+    /* Both sources upscaled to at least four times the op width: each texel covers
+     * a run of destination columns, so merge runs and decode each texel once
+     * per run instead of per pixel. */
+    if ((vn_u32)from_view.width * 4u <= (vn_u32)from_op->w &&
+        (vn_u32)to_view.width * 4u <= (vn_u32)to_op->w) {
+        return vn_pp_draw_resource_crossfade_scaled_spans(framebuffer,
+                                                          framebuffer_width,
+                                                          &from_view,
+                                                          &to_view,
+                                                          from_op,
+                                                          to_op,
+                                                          x0,
+                                                          y0,
+                                                          x1,
+                                                          y1);
     }
 
     /* Clipping bounds the 16-bit product; quotient and remainder preserve floor(local_x * view.width / op.w). */

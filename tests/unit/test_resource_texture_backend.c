@@ -684,6 +684,53 @@ static int test_resource_crossfade(void) {
     return 0;
 }
 
+static int test_crossfade_scaled_spans(void) {
+    static const vn_u32 initial[8] = {
+        0x00102030u, 0xFF708090u, 0xFF0C0D0Eu, 0x00991234u,
+        0x7F221144u, 0xFF333333u, 0xFF405060u, 0xFF050A0Fu
+    };
+    static const vn_u32 expected[8] = {
+        0x00102030u, 0xFF3F42C5u, 0xFF2D2E2Fu, 0xFF94324Au,
+        0xFF221144u, 0xFF333333u, 0xFF405060u, 0xFF050A0Fu
+    };
+    VNRenderOp from_op;
+    VNRenderOp to_op;
+    VNRenderRect clip;
+    vn_u32 buffer[8];
+    vn_u32 i;
+    int rc;
+
+    fill_resource_op(&from_op, VN_OP_SPRITE, 1u, -5, -1, 13u, 2u, 127u);
+    fill_resource_op(&to_op, VN_OP_SPRITE, 9u, -5, -1, 13u, 2u, 128u);
+    from_op.layer = 0u;
+    to_op.layer = 0u;
+    from_op.flags = (vn_u8)(VN_OP_FLAG_RESOURCE_TEXTURE |
+                            VN_OP_FLAG_RESOURCE_CROSSFADE_FROM);
+    to_op.flags = (vn_u8)(VN_OP_FLAG_RESOURCE_TEXTURE |
+                          VN_OP_FLAG_RESOURCE_CROSSFADE_TO);
+    clip.x = 1u;
+    clip.y = 0u;
+    clip.w = 4u;
+    clip.h = 1u;
+    (void)memcpy(buffer, initial, sizeof(buffer));
+    rc = vn_pp_draw_resource_crossfade(buffer, 8u, 1u, &from_op, &to_op, &clip);
+    if (rc != VN_OK) {
+        (void)fprintf(stderr, "scaled crossfade failed rc=%d\n", rc);
+        return 1;
+    }
+    for (i = 0u; i < 8u; ++i) {
+        if (buffer[i] != expected[i]) {
+            (void)fprintf(stderr,
+                          "scaled crossfade mismatch pixel=%u expected=0x%08X actual=0x%08X\n",
+                          (unsigned int)i,
+                          (unsigned int)expected[i],
+                          (unsigned int)buffer[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int render_two_frames(int use_dirty, vn_u32* out_pixels) {
     RendererConfig cfg;
     VNRenderOp first_ops[2];
@@ -1057,6 +1104,7 @@ int main(void) {
         return 1;
     }
     if (test_backend_parity() != 0 || test_resource_crossfade() != 0 ||
+        test_crossfade_scaled_spans() != 0 ||
         test_dirty_clip() != 0) {
         vn_texture_source_unbind();
         return 1;

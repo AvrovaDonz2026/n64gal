@@ -4,7 +4,7 @@
 
 ### Performance And Memory
 
-1. Background crossfades render faster without changing the displayed frames. The 600x800 AVX2 demo transition took about 15% less render time across its nine active frames.
+1. Background crossfades render faster without changing the displayed frames. The 600x800 AVX2 demo transition took about 15% less render time across its nine active frames. Background crossfade pairs with both textures enlarged at least 4x horizontally now decode each texel once per merged run instead of per pixel, with exact color rounding retained.
 2. Enlarged resource textures (destination at least twice the source width) now reuse each sampled texel across its horizontal destination span instead of re-sampling per pixel. The 600x800 AVX2 demo `Opening` scene rendered about 3.5x faster overall; scaled-texture draws themselves were up to ~12x faster for opaque spans with clipping, transparency and partial-alpha blending unchanged.
 
 ### Fixed
