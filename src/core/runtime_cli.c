@@ -275,7 +275,8 @@ static int runtime_prepare_dirty_plan_fast_path(VNRuntimeSession* session,
         return VN_TRUE;
     }
     for (i = 1u; i < op_count; ++i) {
-        if (ops[i].op == VN_OP_FADE || state->prev_ops[i].op == VN_OP_FADE) {
+        if (ops[i].op == VN_OP_FADE &&
+            runtime_dirty_plan_clear_equal(&ops[i], &state->prev_ops[i]) == VN_FALSE) {
             runtime_dirty_plan_force_full_redraw(session, &session->dirty_plan);
             return VN_TRUE;
         }

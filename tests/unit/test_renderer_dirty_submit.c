@@ -54,6 +54,30 @@ static void fill_frame_b(VNRenderOp* ops, vn_u32* out_count) {
     ops[2].alpha = 192u;
 }
 
+static void fill_frame_fade_a(VNRenderOp* ops, vn_u32* out_count) {
+    if (ops == (VNRenderOp*)0 || out_count == (vn_u32*)0) {
+        return;
+    }
+
+    fill_frame_a(ops, out_count);
+    ops[3].op = VN_OP_FADE;
+    ops[3].layer = 3u;
+    ops[3].tex_id = 0u;
+    ops[3].x = 0;
+    ops[3].y = 0;
+    ops[3].w = 0u;
+    ops[3].h = 0u;
+    ops[3].alpha = 96u;
+    ops[3].flags = 1u;
+    *out_count = 4u;
+}
+
+static void fill_frame_fade_b(VNRenderOp* ops, vn_u32* out_count) {
+    fill_frame_fade_a(ops, out_count);
+    ops[1].x = 16;
+    ops[2].alpha = 192u;
+}
+
 static int build_dirty_submit(const VNRenderOp* first_ops,
                               const VNRenderOp* second_ops,
                               vn_u32 op_count,
@@ -177,6 +201,7 @@ static int compare_dirty_backend(vn_u32 flags,
                                  const VNRenderOp* frame_a,
                                  const VNRenderOp* frame_b,
                                  const VNRenderDirtySubmit* dirty_submit,
+                                 vn_u32 op_count,
                                  int* out_compared_count) {
     char actual_backend[16];
     vn_u32 full_crc;
@@ -193,7 +218,7 @@ static int compare_dirty_backend(vn_u32 flags,
     if (run_sequence(flags,
                      frame_a,
                      frame_b,
-                     3u,
+                     op_count,
                      dirty_submit,
                      0,
                      &full_crc,
@@ -219,7 +244,7 @@ static int compare_dirty_backend(vn_u32 flags,
     if (run_sequence(flags,
                      frame_a,
                      frame_b,
-                     3u,
+                     op_count,
                      dirty_submit,
                      1,
                      &dirty_crc,
@@ -265,6 +290,47 @@ int main(void) {
         return 1;
     }
 
+    {
+        VNRenderOp fade_a[4];
+        VNRenderOp fade_b[4];
+        VNDirtyPlan fade_plan;
+        VNRenderDirtySubmit fade_submit;
+        vn_u32 fade_bits[8];
+        vn_u32 fade_count;
+
+        fill_frame_fade_a(fade_a, &fade_count);
+        fill_frame_fade_b(fade_b, &fade_count);
+        (void)memset(fade_bits, 0, sizeof(fade_bits));
+        if (build_dirty_submit(fade_a, fade_b, 4u, &fade_plan, fade_bits,
+                               vn_dirty_word_count(64u, 64u)) != 0) {
+            return 1;
+        }
+        fade_submit.width = fade_plan.width;
+        fade_submit.height = fade_plan.height;
+        fade_submit.rect_count = fade_plan.dirty_rect_count;
+        fade_submit.full_redraw = fade_plan.full_redraw;
+        fade_submit.rects = fade_plan.rects;
+        compared_count = 0;
+        if (compare_dirty_backend(VN_RENDERER_FLAG_FORCE_SCALAR,
+                                  "scalar",
+                                  fade_a,
+                                  fade_b,
+                                  &fade_submit,
+                                  4u,
+                                  &compared_count) != 0) {
+            return 1;
+        }
+        if (compare_dirty_backend(VN_RENDERER_FLAG_FORCE_AVX2,
+                                  "avx2",
+                                  fade_a,
+                                  fade_b,
+                                  &fade_submit,
+                                  4u,
+                                  &compared_count) != 0) {
+            return 1;
+        }
+    }
+
     dirty_submit.width = plan.width;
     dirty_submit.height = plan.height;
     dirty_submit.rect_count = plan.dirty_rect_count;
@@ -277,6 +343,7 @@ int main(void) {
                               frame_a,
                               frame_b,
                               &dirty_submit,
+                              3u,
                               &compared_count) != 0) {
         return 1;
     }
@@ -285,6 +352,7 @@ int main(void) {
                               frame_a,
                               frame_b,
                               &dirty_submit,
+                              3u,
                               &compared_count) != 0) {
         return 1;
     }
@@ -293,6 +361,7 @@ int main(void) {
                               frame_a,
                               frame_b,
                               &dirty_submit,
+                              3u,
                               &compared_count) != 0) {
         return 1;
     }
@@ -301,6 +370,7 @@ int main(void) {
                               frame_a,
                               frame_b,
                               &dirty_submit,
+                              3u,
                               &compared_count) != 0) {
         return 1;
     }
@@ -309,6 +379,7 @@ int main(void) {
                               frame_a,
                               frame_b,
                               &dirty_submit,
+                              3u,
                               &compared_count) != 0) {
         return 1;
     }

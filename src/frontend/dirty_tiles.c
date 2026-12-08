@@ -454,11 +454,12 @@ int vn_dirty_planner_build(VNDirtyPlannerState* state,
     }
 
     for (i = 1u; i < op_count; ++i) {
-        if (ops[i].op == VN_OP_FADE || state->prev_ops[i].op == VN_OP_FADE) {
+        if (ops[i].op != state->prev_ops[i].op) {
             dirty_plan_set_full_redraw(state, out_plan);
             return VN_OK;
         }
-        if (ops[i].op != state->prev_ops[i].op) {
+        if (ops[i].op == VN_OP_FADE &&
+            dirty_op_equal(&ops[i], &state->prev_ops[i]) == VN_FALSE) {
             dirty_plan_set_full_redraw(state, out_plan);
             return VN_OK;
         }
